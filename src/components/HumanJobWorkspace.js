@@ -1229,7 +1229,7 @@ export default function HumanJobWorkspace({ mode = 'client', onBack, showMessage
                   <p>{selectedJob.routing_status === 'ai' ? 'This job is held back from workers while it is with an AI agent. If the run fails you can still send it to workers.' : 'Nobody can see or claim this job yet. Send it live so workers can claim its parts, or give the whole job to an AI agent.'}</p>
                 </div>
                 <div className="tm-routing-actions">
-                  <button type="button" className="tm-routing-primary" disabled={busy} onClick={() => routeJob('workers')}>Send to worker queue</button>
+                  {adminEmail !== 'priscillamuthoni010@gmail.com' && <button type="button" className="tm-routing-primary" disabled={busy} onClick={() => routeJob('workers')}>Send to worker queue</button>}
                   {selectedJob.routing_status === 'pending' && <button type="button" disabled={busy} onClick={() => routeJob('ai')}>Give whole job to AI agent</button>}
                 </div>
               </section>
