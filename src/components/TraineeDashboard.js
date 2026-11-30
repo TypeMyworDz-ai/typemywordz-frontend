@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import TypingSpeedTest from './TypingSpeedTest';
 
 const BACKEND_URL = process.env.REACT_APP_RAILWAY_BACKEND_URL || 'https://backendforrailway-production-7128.up.railway.app';
 const MATERIAL_PATH = '/human-transcription/trainee/training/materials/';
@@ -148,6 +149,14 @@ export default function TraineeDashboard({ onBack, onOpenWork, showMessage }) {
   const waitlisted = Boolean(data?.training?.waitlisted) && !worker;
   const redoLevels = Array.isArray(data?.training?.redo_levels) ? data.training.redo_levels.map(Number) : [];
   const redoMessage = data?.training?.redo_message || '';
+  const typingRetestRequired = data?.training?.typing_retest_required === true;
+  const passTypingRetest = async ({ correctCharacters, seconds }) => {
+    try {
+      await request('/human-transcription/trainee/typing-retest', { method: 'POST', body: JSON.stringify({ typing_test: { correct_chars: correctCharacters, elapsed_ms: seconds * 1000 } }) });
+      showMessage?.('Typing test passed. You can now submit Module 6.', 'success');
+      await load();
+    } catch (error) { showMessage?.(error.message, 'error'); }
+  };
 
   useEffect(() => {
     if (level !== 6 || !currentUser || worker || !enrolled || submissions['6'] === 'submitted') {
@@ -231,6 +240,10 @@ export default function TraineeDashboard({ onBack, onOpenWork, showMessage }) {
       showMessage?.('Enter the completed transcript before submitting this practical.', 'warning');
       return;
     }
+    if (level === 6 && typingRetestRequired) {
+      showMessage?.('Pass the typing test at the top of the Training Room before submitting Module 6.', 'warning');
+      return;
+    }
     setBusy(true);
     try {
       const payload = await request(`/human-transcription/trainee/training/${level}/submit`, {
@@ -275,6 +288,7 @@ export default function TraineeDashboard({ onBack, onOpenWork, showMessage }) {
 
     <section className="tm-training-modules" aria-labelledby="modules-title"><div className="tm-human-card"><div className="tm-training-section-head"><div><p className="tm-human-eyebrow">Programme map</p><h2 id="modules-title">Six modules, one final review</h2></div><span className="tm-training-badge">{allSubmitted ? 'Ready for admin review' : `${completedCount} saved`}</span></div><div className="tm-training-module-list">{levels.map((module) => { const moduleLevel = Number(module.level); const complete = submissions[String(moduleLevel)] === 'submitted'; const redo = submissions[String(moduleLevel)] === 'redo_requested'; const open = (moduleLevel === level || redo) && !pendingReview; return <article key={module.level} className={`tm-training-module${open ? ' tm-training-module-open' : ''}${complete ? ' tm-training-module-complete' : ''}`}><div><span className="tm-training-module-number">{String(module.level).padStart(2, '0')}</span><div><h3>{module.name}</h3><p>{module.description}</p></div></div><span className="tm-training-module-status">{complete ? 'Saved' : redo ? 'Redo invited' : open ? 'Open' : 'Locked'}</span></article>; })}</div></div></section>
 
+    {typingRetestRequired && !pendingReview && <section className="tm-human-card tm-training-workflow-note" role="status"><div><strong>Typing test required</strong><p>Because your rating fell below 3, you must pass the 30-second typing test again before you can submit Module 6.</p></div><TypingSpeedTest compact onPass={passTypingRetest} /></section>}
     {redoLevels.length > 0 && !pendingReview && <div className="tm-human-card tm-training-workflow-note" role="status"><div><strong>{redoLevels.length === levels.length ? 'The admin has invited you to redo all modules' : `The admin has invited you to redo module${redoLevels.length > 1 ? 's' : ''} ${redoLevels.join(', ')}`}</strong><p>{redoMessage || 'Take your time, review the lesson and guidelines, and submit again. Your earlier attempt stays on record.'}</p></div></div>}
     {pendingReview ? <section className="tm-human-card tm-training-review-pending" role="status"><p className="tm-human-eyebrow">Training submitted</p><h2>Thanks. Your work is with the admin.</h2><p>Your six module checks, written responses, practical work, and final audio transcript are saved. An admin will review the complete record and decide whether to promote you to the Work Room.</p></section> : !worker && <form className="tm-human-card tm-training-study" onSubmit={submitModule}>
       <p className="tm-human-eyebrow">{guide.kicker}</p><h2>{levels.find((item) => Number(item.level) === level)?.name || `Module ${level}`}</h2><p className="tm-training-lead">{guide.lesson}</p>

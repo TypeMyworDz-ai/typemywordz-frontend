@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
+import { isAdminEmail } from '../adminEmails';
 
 const BACKEND_URL = process.env.REACT_APP_RAILWAY_BACKEND_URL || 'https://backendforrailway-production-7128.up.railway.app';
 const DOCX_TYPE = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -83,7 +84,7 @@ export function LetterJobQueueActions({ job, showMessage, onChanged, workers = [
   if (!job || job.job_type !== 'letter_job') return null;
 
   const eligible = options.workers.filter((worker) => options.scheduledNow === true || (worker.call_in_active === true && worker.clocked_in === true && worker.online === true));
-  const qualified = eligible.filter((worker) => worker.can_proofread);
+  const qualified = isAdminEmail(currentUser?.email) ? eligible.filter((worker) => worker.can_proofread) : [];
   const humanActive = ['assigned', 'in_progress'].includes(job.proofreader_status);
   const humanDone = job.reviewer_choice === 'human' && job.proofreader_status === 'submitted';
   const aiDone = job.reviewer_choice === 'ai' && job.letter_ai_review_status === 'completed';

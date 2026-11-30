@@ -1035,7 +1035,7 @@ export default function HumanJobWorkspace({ mode = 'client', onBack, showMessage
           </div>
           <div className="tm-worker-rating-copy">
             <span>{workerRatingSummary.count ? `${workerRatingSummary.count} rating${workerRatingSummary.count === 1 ? '' : 's'} submitted` : 'No ratings submitted yet'}</span>
-            <small>{workerRatingSummary.count ? 'Ratings reflect completed jobs or periodic reviews. A 3.5/5 average is required to see Available Jobs.' : 'Complete 3 starter jobs assigned by an admin. You are rated after the third, and a 3.5/5 average opens the public job board.'}</small>
+            <small>{workerRatingSummary.count ? 'Ratings reflect completed jobs or periodic reviews. A 3/5 average is required to see Available Jobs.' : 'Complete 3 starter jobs assigned by an admin. You are rated after the third, and a 3.5/5 average opens the public job board.'}</small>
           </div>
         </div>
       )}
@@ -1371,7 +1371,7 @@ export default function HumanJobWorkspace({ mode = 'client', onBack, showMessage
 
             {mode === 'admin' && canManagePdfJobs && selectedJob.job_type === 'pdf_job' && <ImageJobQueueActions job={selectedJob} jobs={jobs} showMessage={showMessage} onChanged={loadJobs} />}
             {mode === 'admin' && canManageLetterJobs && selectedJob.job_type === 'letter_job' && <LetterJobQueueActions job={selectedJob} workers={workers} scheduledNow={adminScheduledNow} showMessage={showMessage} onChanged={loadJobs} />}
-            {mode === 'admin' && ((!splitJob && selectedJob.status === 'approved') || (splitJob && !selectedJob.proofreader_status && (selectedJob.segments || []).every((part) => ['available', 'approved'].includes(part.status) && !part.worker_uid))) && <div className="tm-human-assign">
+            {mode === 'admin' && isMainAdmin && ((!splitJob && selectedJob.status === 'approved') || (splitJob && !selectedJob.proofreader_status && (selectedJob.segments || []).every((part) => ['available', 'approved'].includes(part.status) && !part.worker_uid))) && <div className="tm-human-assign">
               <strong>{['pdf_job', 'letter_job'].includes(selectedJob.job_type) ? 'Assign to a worker' : 'Urgent: give the whole job to one worker'}</strong>
               <label>Worker
                 <select value={wholeWorker} onChange={(event) => setWholeWorker(event.target.value)}>
@@ -1396,9 +1396,9 @@ export default function HumanJobWorkspace({ mode = 'client', onBack, showMessage
               onCancel={() => setFinishJobConfirm(false)}
             />
 
-            {mode === 'admin' && !splitJob && selectedJob.status === 'approved' && <div className="tm-human-assign">
+            {mode === 'admin' && isMainAdmin && !splitJob && selectedJob.status === 'approved' && <div className="tm-human-assign">
               <strong>Available to workers</strong>
-              <p>Approved workers who meet the 3.5/5 rating standard can claim this job from the Available Jobs board. The deadline starts when they claim it.</p>
+              <p>Approved workers who meet the 3/5 rating standard can claim this job from the Available Jobs board. The deadline starts when they claim it.</p>
               <label>Supervised starter assessment
                 <select value={starterWorker} onChange={(event) => setStarterWorker(event.target.value)}>
                   <option value="">Choose an unrated or below-threshold worker</option>
@@ -1406,13 +1406,13 @@ export default function HumanJobWorkspace({ mode = 'client', onBack, showMessage
                 </select>
               </label>
               <button type="button" disabled={busy || !starterWorker} onClick={assignSupervisedStarter}>Assign supervised starter</button>
-              <p className="tm-tat-hint">A new worker completes 3 supervised starter jobs. Assign them one at a time; the Rating Agent rates them after the third, and a 3.5/5 rating opens the public claim board.</p>
+              <p className="tm-tat-hint">A new worker completes 3 supervised starter jobs. Assign them one at a time; the Rating Agent rates them after the third, and a 3/5 rating opens the public claim board.</p>
             </div>}
 
-            {mode === 'admin' && splitJob && (selectedJob.segments || []).some((part) => ['available', 'approved'].includes(part.status)) && (
+            {mode === 'admin' && isMainAdmin && splitJob && (selectedJob.segments || []).some((part) => ['available', 'approved'].includes(part.status)) && (
               <div className="tm-human-assign">
                 <strong>Parts are open to claim</strong>
-                <p>Workers who meet the 3.5/5 rating standard can claim these slices from the Available Jobs board. A worker’s deadline begins when they claim a slice; you can take back active work or add time below.</p>
+                <p>Workers who meet the 3/5 rating standard can claim these slices from the Available Jobs board. A worker’s deadline begins when they claim a slice; you can take back active work or add time below.</p>
                 <label>Supervised starter part
                   <select value={starterSegment} onChange={(event) => setStarterSegment(event.target.value)}>
                     <option value="">Choose an available part</option>
@@ -1430,8 +1430,8 @@ export default function HumanJobWorkspace({ mode = 'client', onBack, showMessage
               </div>
             )}
 
-            {mode === 'admin' && splitJob && ['split_assigned', 'split_in_progress', 'proofreading_available', 'submitted'].includes(selectedJob.status) && (selectedJob.segments || []).some((part) => part.status === 'submitted') && !['ai', 'human'].includes(selectedJob.reviewer_choice) && !['assigned', 'in_progress', 'submitted'].includes(selectedJob.proofreader_status) && <div className="tm-human-assign"><label>Assign a proofreader<select value={proofreaderWorker} onChange={(event) => setProofreaderWorker(event.target.value)}><option value="">Choose a worker rated 4.5 or higher</option>{adminAssignableWorkers.filter((worker) => worker.can_proofread).map((worker) => <option key={worker.uid} value={worker.uid}>{worker.name} · {Number(worker.rating).toFixed(1)}/5 · {worker.email}</option>)}</select></label><button type="button" disabled={busy || !proofreaderWorker} onClick={assignProofreader}>Assign human proofreader</button><p className="tm-tat-hint">Only workers rated 4.5/5 or higher can proofread. You can assign before every part is in. They will get one editor with all submitted parts and can submit after the full job is complete.</p></div>}
-            {mode === 'admin' && !splitJob && selectedJob.status === 'submitted' && selectedJob.job_type !== 'pdf_job' && selectedJob.job_type !== 'letter_job' && !['ai', 'human'].includes(selectedJob.reviewer_choice) && !['assigned', 'in_progress', 'submitted'].includes(selectedJob.proofreader_status) && <div className="tm-human-assign"><strong>Human proofreader</strong><p>Choose a qualified proofreader instead of AI proofreading. You still make the final approval decision.</p><label>Proofreader rated at least 4.5/5<select value={proofreaderWorker} onChange={(event) => setProofreaderWorker(event.target.value)}><option value="">Choose a human proofreader</option>{adminAssignableWorkers.filter((worker) => worker.can_proofread).map((worker) => <option key={worker.uid} value={worker.uid}>{worker.name} · {Number(worker.rating).toFixed(1)}/5 · {worker.email}</option>)}</select></label><button type="button" disabled={busy || !proofreaderWorker} onClick={assignProofreader}>Assign human proofreader</button></div>}
+            {mode === 'admin' && isMainAdmin && splitJob && ['split_assigned', 'split_in_progress', 'proofreading_available', 'submitted'].includes(selectedJob.status) && (selectedJob.segments || []).some((part) => part.status === 'submitted') && !['ai', 'human'].includes(selectedJob.reviewer_choice) && !['assigned', 'in_progress', 'submitted'].includes(selectedJob.proofreader_status) && <div className="tm-human-assign"><label>Assign a proofreader<select value={proofreaderWorker} onChange={(event) => setProofreaderWorker(event.target.value)}><option value="">Choose a worker rated 4.5 or higher</option>{adminAssignableWorkers.filter((worker) => worker.can_proofread).map((worker) => <option key={worker.uid} value={worker.uid}>{worker.name} · {Number(worker.rating).toFixed(1)}/5 · {worker.email}</option>)}</select></label><button type="button" disabled={busy || !proofreaderWorker} onClick={assignProofreader}>Assign human proofreader</button><p className="tm-tat-hint">Only workers rated 4.5/5 or higher can proofread. You can assign before every part is in. They will get one editor with all submitted parts and can submit after the full job is complete.</p></div>}
+            {mode === 'admin' && isMainAdmin && !splitJob && selectedJob.status === 'submitted' && selectedJob.job_type !== 'pdf_job' && selectedJob.job_type !== 'letter_job' && !['ai', 'human'].includes(selectedJob.reviewer_choice) && !['assigned', 'in_progress', 'submitted'].includes(selectedJob.proofreader_status) && <div className="tm-human-assign"><strong>Human proofreader</strong><p>Choose a qualified proofreader instead of AI proofreading. You still make the final approval decision.</p><label>Proofreader rated at least 4.5/5<select value={proofreaderWorker} onChange={(event) => setProofreaderWorker(event.target.value)}><option value="">Choose a human proofreader</option>{adminAssignableWorkers.filter((worker) => worker.can_proofread).map((worker) => <option key={worker.uid} value={worker.uid}>{worker.name} · {Number(worker.rating).toFixed(1)}/5 · {worker.email}</option>)}</select></label><button type="button" disabled={busy || !proofreaderWorker} onClick={assignProofreader}>Assign human proofreader</button></div>}
             {mode === 'admin' && <AdminPartReview job={selectedJob} act={act} downloadProtectedFile={downloadProtectedFile} />}
 
 
