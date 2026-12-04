@@ -7,6 +7,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import ConfirmDialog from './components/ConfirmDialog';
 import Dashboard from './components/Dashboard';
 import AdminDashboard from './components/AdminDashboard';
+import GitukuFurniture from './components/GitukuFurniture';
 import TranscriptionDetail from './components/TranscriptionDetail';
 import RichTextEditor from './components/RichTextEditor';
 import TranscriptEditor from './components/TranscriptEditor';
@@ -2648,6 +2649,7 @@ return (
     <Route path="/guidelines" element={<GuidelinesPage />} />
     <Route path="/trainee-signup" element={<TraineeSignup />} />
     <Route path="/dashboard" element={<><Dashboard setCurrentView={setCurrentView} standalone /><FloatingWhatsApp /></>} />
+    <Route path="/gituku-furniture" element={<GitukuFurniture />} />
     <Route path="/admin" element={isAdmin ? <><AdminDashboard showMessage={showMessage} latestTranscription={latestTranscription} /><FloatingWhatsApp /></> : <Navigate to="/" />} />
     
     <Route path="/" element={
