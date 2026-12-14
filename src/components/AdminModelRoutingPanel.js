@@ -16,6 +16,7 @@ export default function AdminModelRoutingPanel({ currentUser, showMessage }) {
   const [busyKey, setBusyKey] = useState('');
   const [loadError, setLoadError] = useState('');
   const [tests, setTests] = useState({});
+  const [researchModels, setResearchModels] = useState([]);
 
   const request = useCallback(async (method, body) => {
     const token = await currentUser.getIdToken();
@@ -39,6 +40,7 @@ export default function AdminModelRoutingPanel({ currentUser, showMessage }) {
       }
       setRoutes(payload.routes || []);
       setModels(payload.models || []);
+      setResearchModels(payload.research_models || []);
       setDraft(Object.fromEntries((payload.routes || []).map((route) => [route.key, [...route.models]])));
     } catch (error) { setLoadError(error.message || 'Model settings are temporarily unavailable.'); showMessage?.(error.message, 'error'); } finally { setLoading(false); }
   }, [request, showMessage]);
@@ -60,6 +62,14 @@ export default function AdminModelRoutingPanel({ currentUser, showMessage }) {
       showMessage?.(reset ? `${route.label} is back on its default models.` : `${route.label} saved. It applies to the next job.`, 'success');
       await load();
     } catch (error) { showMessage?.(error.message, 'error'); } finally { setBusyKey(''); }
+  };
+
+  const toggleResearch = async (id, enabled) => {
+    try {
+      const result = await request('PUT', { research_model: id, enabled });
+      setResearchModels(result.research_models || []);
+      showMessage?.(enabled ? 'Online research is on for this model. It applies to the next job.' : 'Online research is off for this model.', 'success');
+    } catch (error) { showMessage?.(error.message, 'error'); }
   };
 
   const testModel = async (id) => {
@@ -131,6 +141,12 @@ export default function AdminModelRoutingPanel({ currentUser, showMessage }) {
                         {tests[id]?.state === 'running' ? 'Testing...' : `Test ${label(id, route)}`}
                       </button>
                       {tests[id]?.text && <span style={{ color: tests[id].state === 'ok' ? '#2f6b3f' : '#a33' }}>{tests[id].text}</span>}
+                      {id.startsWith('glm-') && (
+                        <label style={{ display: 'inline-flex', gap: 4, alignItems: 'center', cursor: 'pointer' }} title="Searches the web before the job. Costs $0.01 per search.">
+                          <input type="checkbox" checked={researchModels.includes(id)} onChange={(event) => toggleResearch(id, event.target.checked)} />
+                          Research ($0.01 per search)
+                        </label>
+                      )}
                     </span>
                   ))}
                 </div>
