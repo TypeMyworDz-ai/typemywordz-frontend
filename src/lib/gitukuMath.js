@@ -3,6 +3,8 @@ export const SAVINGS_RATE = 0.30;
 export const JAMES_SHARE = 0.35;
 export const EXIT_RATE = 0.10;
 export const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+export const JOB_COSTS = ['material', 'transport', 'labor'];
+export const OVERHEADS = ['expense', 'rent', 'misc'];
 const sum = (arr, f) => r2(arr.reduce((a, x) => a + f(x), 0));
 
 export const weekStart = (iso) => {
@@ -27,16 +29,19 @@ const recognised = (price, paid, cost) => (paid >= price && price > 0 ? r2(paid 
 export const jobSummary = (job, entries) => {
   const mine = entries.filter((e) => e.jobId === job.id);
   const paid = sum(mine.filter((e) => e.type === 'payment'), (e) => e.amount);
-  const cost = sum(mine.filter((e) => e.type === 'material'), (e) => e.amount);
+  const cost = sum(mine.filter((e) => JOB_COSTS.includes(e.type)), (e) => e.amount);
+  const materials = sum(mine.filter((e) => e.type === 'material'), (e) => e.amount);
+  const transport = sum(mine.filter((e) => e.type === 'transport'), (e) => e.amount);
+  const labor = sum(mine.filter((e) => e.type === 'labor'), (e) => e.amount);
   const price = r2(job.price);
   const expected = r2(price - cost);
-  return { paid, cost, price, balance: r2(price - paid), expected, margin: price > 0 ? r2((expected / price) * 100) : 0,
+  return { paid, cost, materials, transport, labor, price, balance: r2(price - paid), expected, margin: price > 0 ? r2((expected / price) * 100) : 0,
     realised: recognised(price, paid, cost), status: paid >= price && price > 0 ? 'Fully paid' : paid > 0 ? 'Part paid' : 'Not paid' };
 };
 
 // Weeks run Monday to Sunday. A loss is carried forward and set against later profit.
 export const weeklyStatements = (entries, jobs = []) => {
-  const dated = entries.filter((e) => ['payment', 'material', 'expense'].includes(e.type));
+  const dated = entries.filter((e) => ['payment', ...JOB_COSTS, ...OVERHEADS].includes(e.type));
   const starts = [...new Set(dated.map((e) => weekStart(e.date)))].sort();
   const prev = {}; let carry = 0;
   return starts.map((k) => {
@@ -46,16 +51,19 @@ export const weeklyStatements = (entries, jobs = []) => {
     let jobProfit = 0; const jobDeltas = [];
     jobs.forEach((j) => {
       const mine = dated.filter((e) => e.jobId === j.id && upTo(e));
-      const cur = recognised(r2(j.price), sum(mine.filter((e) => e.type === 'payment'), (e) => e.amount), sum(mine.filter((e) => e.type === 'material'), (e) => e.amount));
+      const cur = recognised(r2(j.price), sum(mine.filter((e) => e.type === 'payment'), (e) => e.amount), sum(mine.filter((e) => JOB_COSTS.includes(e.type)), (e) => e.amount));
       const delta = r2(cur - (prev[j.id] || 0)); if (delta !== 0) jobDeltas.push({ id: j.id, delta });
       jobProfit = r2(jobProfit + delta); prev[j.id] = cur;
     });
     const received = sum(dated.filter((e) => inWeek(e) && e.type === 'payment'), (e) => e.amount);
     const materials = sum(dated.filter((e) => inWeek(e) && e.type === 'material'), (e) => e.amount);
-    const otherCosts = sum(dated.filter((e) => inWeek(e) && e.type === 'expense'), (e) => e.amount);
+    const transport = sum(dated.filter((e) => inWeek(e) && e.type === 'transport'), (e) => e.amount);
+    const labor = sum(dated.filter((e) => inWeek(e) && e.type === 'labor'), (e) => e.amount);
+    const rent = sum(dated.filter((e) => inWeek(e) && e.type === 'rent'), (e) => e.amount);
+    const otherCosts = sum(dated.filter((e) => inWeek(e) && OVERHEADS.includes(e.type)), (e) => e.amount);
     const net = r2(jobProfit - otherCosts);
     const available = r2(net - carry);
-    const out = { start: k, end, received, materials, otherCosts, jobProfit, jobDeltas, net, carriedIn: carry, profit: available, ...splitProfit(available) };
+    const out = { start: k, end, received, materials, transport, labor, rent, otherCosts, jobProfit, jobDeltas, net, carriedIn: carry, profit: available, ...splitProfit(available) };
     carry = available < 0 ? r2(-available) : 0; out.carriedOut = carry;
     return out;
   });
@@ -105,7 +113,7 @@ export const balances = (entries, jobs = []) => {
   const earned = { James: r2(sum(weeks, (w) => w.james) + sum(interest, (i) => i.james)), Dennis: r2(sum(weeks, (w) => w.dennis) + sum(interest, (i) => i.dennis)) };
   const owed = { James: r2(earned.James - paid.James), Dennis: r2(earned.Dennis - paid.Dennis) };
   const received = sum(entries.filter((e) => e.type === 'payment'), (e) => e.amount);
-  const spent = sum(entries.filter((e) => ['material', 'expense'].includes(e.type)), (e) => e.amount);
+  const spent = sum(entries.filter((e) => [...JOB_COSTS, ...OVERHEADS].includes(e.type)), (e) => e.amount);
   const intTotal = sum(entries.filter((e) => e.type === 'interest'), (e) => e.amount);
   const depTotal = r2(deposited.James + deposited.Dennis);
   const outTotal = sum(entries.filter((e) => e.type === 'payout'), (e) => e.amount);
