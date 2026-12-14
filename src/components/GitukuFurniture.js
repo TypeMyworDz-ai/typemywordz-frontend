@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { db, doc, getDoc, setDoc } from '../lib/ownstore';
 import { balances, exitPayment, jobSummary, r2 } from '../lib/gitukuMath';
 
-const OTHER = { expense: 'Other business cost (rent, tools, fuel)', interest: 'Account interest', capital: 'Capital added', payout: 'Money paid out to a partner' };
 const money = (n) => `KES ${Number(n || 0).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const today = () => new Date().toISOString().slice(0, 10);
 const box = { border: '1px solid #dfe3e8', borderRadius: 8, padding: 16, background: '#fff', marginBottom: 16 };
@@ -27,8 +26,9 @@ export default function GitukuFurniture() {
   const [exitWho, setExitWho] = useState('James');
   const [newJob, setNewJob] = useState({ customer: '', item: '', price: '' });
   const [pay, setPay] = useState({ amount: '', date: today() });
-  const [mat, setMat] = useState({ material: '', amount: '', date: today() });
-  const [other, setOther] = useState({ type: 'expense', date: today(), amount: '', partner: 'James', note: '' });
+  const [rf, setRf] = useState({ label: '', date: today(), amount: '', note: '' });
+  const [jcf, setJcf] = useState({ material: {}, transport: {}, labor: {} });
+  const [edit, setEdit] = useState(null);
   const [docs, setDocs] = useState(null);
   const [pm, setPm] = useState({ partner: 'James', type: 'capital', date: today(), amount: '', note: '', target: '' });
 
@@ -63,16 +63,31 @@ export default function GitukuFurniture() {
     if (!(amount > 0)) return setError('Enter the amount the customer paid.');
     if (await addEntry({ type: 'payment', jobId: openJob, date: pay.date, amount })) setPay({ ...pay, amount: '' });
   };
-  const addMat = async (event) => {
-    event.preventDefault(); const amount = r2(mat.amount);
-    if (!mat.material.trim()) return setError('Enter what was bought, for example Timber.');
-    if (!(amount > 0)) return setError('Enter what it cost.');
-    if (await addEntry({ type: 'material', jobId: openJob, date: mat.date, amount, material: mat.material.trim() })) setMat({ ...mat, material: '', amount: '' });
-  };
-  const addOther = async (event) => {
-    event.preventDefault(); const amount = r2(other.amount);
+  const addRecord = async (event, type, needLabel, rentLike) => {
+    event.preventDefault(); const amount = r2(rf.amount);
+    if (needLabel && !rf.label.trim()) return setError('Say what this is for.');
     if (!(amount > 0)) return setError('Enter an amount above zero.');
-    if (await addEntry({ type: other.type, date: other.date, amount, partner: ['capital', 'payout'].includes(other.type) ? other.partner : '', note: other.note.trim() })) setOther({ ...other, amount: '', note: '' });
+    if (await addEntry({ type, date: rf.date, amount, material: rentLike ? (rf.label.trim() || 'Rent') : rf.label.trim(), note: rf.note.trim() })) setRf({ ...rf, label: '', amount: '', note: '' });
+  };
+  const jc = (type) => jcf[type] || {};
+  const setJc = (type, patch) => setJcf({ ...jcf, [type]: { ...jc(type), ...patch } });
+  const addJobCost = async (event, type, what) => {
+    event.preventDefault(); const f = jc(type); const amount = r2(f.amount);
+    if (!(f.label || '').trim()) return setError(`Enter ${what}.`);
+    if (!(amount > 0)) return setError('Enter what it cost.');
+    if (await addEntry({ type, jobId: openJob, date: f.date || today(), amount, material: f.label.trim() })) setJcf({ ...jcf, [type]: { date: f.date } });
+  };
+  const startEdit = (e) => setEdit({ kind: 'entry', id: e.id, type: e.type, date: e.date, amount: String(e.amount), label: e.material || '', note: e.note || '', partner: e.partner || '' });
+  const startEditJob = (j) => setEdit({ kind: 'job', id: j.id, customer: j.customer, item: j.item, price: String(j.price) });
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (edit.kind === 'job') {
+      const price = r2(edit.price); if (!edit.customer.trim() || !edit.item.trim() || !(price > 0)) return setError('Enter the customer, the item and the price.');
+      if (await save({ ...data, jobs: data.jobs.map((j) => (j.id === edit.id ? { ...j, customer: edit.customer.trim(), item: edit.item.trim(), price } : j)) })) setEdit(null);
+      return;
+    }
+    const amount = r2(edit.amount); if (!(amount > 0)) return setError('Enter an amount above zero.');
+    if (await save({ ...data, entries: data.entries.map((x) => (x.id === edit.id ? { ...x, date: edit.date, amount, material: edit.label.trim(), note: edit.note.trim(), ...(x.partner ? { partner: edit.partner } : {}) } : x)) })) setEdit(null);
   };
   const addPartner = async (event) => {
     event.preventDefault(); const amount = r2(pm.amount);
@@ -99,10 +114,10 @@ export default function GitukuFurniture() {
     const m = (v) => money(v); const wk = (e) => e.date >= w.start && e.date <= w.end;
     const jn = (id) => { const j = jobs.find((x) => x.id === id); return j ? `${j.customer} - ${j.item}` : ''; };
     const rows = (type, label) => entries.filter((e) => e.type === type && wk(e)).sort((a, c) => a.date.localeCompare(c.date)).map((e) => `<tr><td>${e.date}</td><td>${label}</td><td>${[jn(e.jobId), e.material, e.partner, e.note].filter(Boolean).join(' - ')}</td><td class="r">${m(e.amount)}</td></tr>`).join('');
-    const body = rows('payment', 'Customer payment') + rows('material', 'Material') + rows('expense', 'Expense') + rows('interest', 'Interest') + rows('capital', 'Capital deposit') + rows('payout', 'Payout');
+    const body = rows('payment', 'Customer payment') + rows('material', 'Material') + rows('transport', 'Transport') + rows('labor', 'Other labour') + rows('rent', 'Rent/utilities') + rows('misc', 'Miscellaneous') + rows('expense', 'Expense') + rows('interest', 'Interest') + rows('capital', 'Capital deposit') + rows('payout', 'Payout');
     const line = (k, v, strong) => `<tr><td${strong ? ' class="b"' : ''}>${k}</td><td class="r${strong ? ' b' : ''}">${m(v)}</td></tr>`;
     win.document.write(`<!doctype html><html><head><title>Weekly statement ${w.start}</title><style>body{font-family:Arial,sans-serif;margin:32px;color:#111}h1{font-size:20px;margin:0}h2{font-size:15px;margin:22px 0 6px}table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #dfe3e8;padding:6px 4px;text-align:left;font-size:13px}.r{text-align:right}.b{font-weight:700}p{font-size:12px;color:#555}</style></head><body><h1>Gituku's Furniture &amp; Woodwork</h1><p>Weekly statement, ${w.start} to ${w.end} (Monday to Sunday). Amounts in KES.</p>
-<h2>Summary</h2><table>${line('Received from customers', w.received)}${line('Materials', w.materials)}${line('Other costs', w.otherCosts)}${w.carriedIn > 0 ? line('Loss brought forward', w.carriedIn) : ''}${line('Profit', w.profit, true)}${line('Savings (30%)', w.savings)}${line('Share for partners (70%)', w.distributable)}${line('James Gituku (35%)', w.james, true)}${line('Dennis Gituku (65%)', w.dennis, true)}</table>
+<h2>Summary</h2><table>${line('Received from customers', w.received)}${line('Materials', w.materials)}${line('Transport', w.transport)}${line('Other labour', w.labor)}${line('Rent, utilities and other costs', w.otherCosts)}${w.carriedIn > 0 ? line('Loss brought forward', w.carriedIn) : ''}${line('Profit', w.profit, true)}${line('Savings (30%)', w.savings)}${line('Share for partners (70%)', w.distributable)}${line('James Gituku (35%)', w.james, true)}${line('Dennis Gituku (65%)', w.dennis, true)}</table>
 <h2>Transactions this week</h2>${body ? `<table><tr><th>Date</th><th>Type</th><th>Details</th><th class="r">Amount</th></tr>${body}</table>` : '<p>No transactions recorded.</p>'}
 <p>Prepared ${today()}. Signed: James ____________________  Dennis ____________________</p><script>window.onload=function(){window.print()}</script></body></html>`);
     win.document.close();
@@ -116,7 +131,7 @@ export default function GitukuFurniture() {
   const ex = exitPayment(exitWho, b);
   const job = jobs.find((j) => j.id === openJob);
   const js = job ? jobSummary(job, entries) : null;
-  const tabs = [['jobs', 'Jobs'], ['weekly', 'Weekly statements'], ['earnings', 'What each partner earns'], ['partner', 'Partner money'], ['other', 'Other records'], ['summary', 'Summary'], ['exit', 'Exit calculator'], ['documents', 'Agreements']];
+  const tabs = [['jobs', 'Jobs'], ['weekly', 'Weekly statements'], ['earnings', 'What each partner earns'], ['partner', 'Partner money'], ['rent', 'Rent/Utilities'], ['misc', 'Miscellaneous'], ['interest', 'Etica Interest'], ['summary', 'Summary'], ['exit', 'Exit calculator'], ['documents', 'Agreements']];
   const Row = ({ k, v, strong }) => <tr><td style={{ ...td, fontWeight: strong ? 700 : 400 }}>{k}</td><td style={{ ...td, ...R, fontWeight: strong ? 700 : 400 }}>{v}</td></tr>;
   const Head = ({ cols }) => <thead><tr>{cols.map((h, i) => <th key={h} style={{ ...th, ...(i ? R : {}) }}>{h}</th>)}</tr></thead>;
   const jobEntries = (type) => entries.filter((e) => e.jobId === openJob && e.type === type).sort((a, c) => a.date.localeCompare(c.date));
@@ -130,6 +145,18 @@ export default function GitukuFurniture() {
       {tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); setError(''); }} style={{ ...btn, background: tab === id ? '#3a2a78' : '#fff', color: tab === id ? '#fff' : '#3a2a78' }}>{label}</button>)}
     </div>
 
+    {edit && <form onSubmit={saveEdit} style={{ ...box, borderColor: '#3a2a78' }}><h3 style={{ marginTop: 0 }}>{edit.kind === 'job' ? 'Edit job' : 'Edit record'}</h3>
+      {edit.kind === 'job' ? <div style={grid}>
+        <label>Customer<input style={field} value={edit.customer} onChange={(e) => setEdit({ ...edit, customer: e.target.value })} /></label>
+        <label>Item<input style={field} value={edit.item} onChange={(e) => setEdit({ ...edit, item: e.target.value })} /></label>
+        <label>Price (KES)<input style={field} type="number" min="0" step="0.01" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label></div>
+      : <div style={grid}>
+        <label>Date<input style={field} type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} /></label>
+        <label>Amount (KES)<input style={field} type="number" min="0" step="0.01" value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} /></label>
+        <label>What it is for<input style={field} value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} /></label>
+        <label>Note<input style={field} value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></label>
+        {edit.partner && <label>Partner<select style={field} value={edit.partner} onChange={(e) => setEdit({ ...edit, partner: e.target.value })}><option>James</option><option>Dennis</option></select></label>}</div>}
+      <div style={{ marginTop: 10 }}><button type="submit" style={btn} disabled={saving}>Save changes</button> <button type="button" style={btn} onClick={() => setEdit(null)}>Cancel</button></div></form>}
     {tab === 'jobs' && !job && <>
       <form onSubmit={addJob} style={box}><h2 style={{ marginTop: 0 }}>New job</h2>
         <div style={grid}>
@@ -151,29 +178,29 @@ export default function GitukuFurniture() {
       <div style={{ ...box, marginTop: 12 }}><h2 style={{ marginTop: 0 }}>{job.customer} - {job.item}</h2>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>
           <Row k="Price charged" v={money(js.price)} /><Row k="Paid so far" v={money(js.paid)} /><Row k="Balance the customer still owes" v={money(js.balance)} />
-          <Row k="Materials bought for this job" v={money(js.cost)} />
-          <Row k={js.expected >= 0 ? 'Profit on this job (price less materials)' : 'Loss on this job (price less materials)'} v={`${money(js.expected)}  (${js.margin}% of the price)`} strong />
+          <Row k="Materials bought for this job" v={money(js.materials)} /><Row k="Transport" v={money(js.transport)} /><Row k="Other labour costs" v={money(js.labor)} /><Row k="Total costs on this job" v={money(js.cost)} strong />
+          <Row k={js.expected >= 0 ? 'Profit on this job (price less all costs)' : 'Loss on this job (price less all costs)'} v={`${money(js.expected)}  (${js.margin}% of the price)`} strong />
           <Row k="Profit counted in weekly statements so far" v={money(js.realised)} /></tbody></table>
-        <p style={note}>Profit is counted as the customer pays: once the money collected is more than the materials, the extra is profit. When the price is paid in full, the final profit or loss is counted.</p>
-        <button type="button" style={{ ...btn, padding: '4px 10px' }} onClick={() => removeJob(job.id)}>Delete job</button></div>
+        <p style={note}>Profit is counted as the customer pays: once the money collected is more than the job's costs (materials, transport and labour), the extra is profit. When the price is paid in full, the final profit or loss is counted.</p>
+        <button type="button" style={{ ...btn, padding: '4px 10px' }} onClick={() => removeJob(job.id)}>Delete job</button> <button type="button" style={{ ...btn, padding: '4px 10px' }} onClick={() => startEditJob(job)}>Edit job</button></div>
       <div style={box}><h3 style={{ marginTop: 0 }}>Customer payment (deposit, instalment or full amount)</h3>
         <form onSubmit={addPay} style={grid}>
           <label>Amount paid (KES)<input style={field} type="number" min="0" step="0.01" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></label>
           <label>Date<input style={field} type="date" value={pay.date} onChange={(e) => setPay({ ...pay, date: e.target.value })} /></label>
           <label>&nbsp;<button type="submit" style={{ ...btn, width: '100%' }} disabled={saving}>Add payment</button></label></form>
         <p style={note}>Deposit it in the joint Etica account first, then record it here.</p>
-        {jobEntries('payment').length > 0 && <table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>{jobEntries('payment').map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={{ ...td, ...R }}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button></td></tr>)}</tbody></table>}</div>
-      <div style={box}><h3 style={{ marginTop: 0 }}>Materials bought for this job</h3>
-        <form onSubmit={addMat} style={grid}>
-          <label>Material<input style={field} value={mat.material} onChange={(e) => setMat({ ...mat, material: e.target.value })} placeholder="e.g. Timber" /></label>
-          <label>Cost (KES)<input style={field} type="number" min="0" step="0.01" value={mat.amount} onChange={(e) => setMat({ ...mat, amount: e.target.value })} /></label>
-          <label>Date<input style={field} type="date" value={mat.date} onChange={(e) => setMat({ ...mat, date: e.target.value })} /></label>
-          <label>&nbsp;<button type="submit" style={{ ...btn, width: '100%' }} disabled={saving}>Add material</button></label></form>
-        {jobEntries('material').length > 0 && <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 8 }}><Head cols={['Material', 'Cost', ' ']} /><tbody>{jobEntries('material').map((e) => <tr key={e.id}><td style={td}>{e.material} <span style={note}>({e.date})</span></td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={{ ...td, ...R }}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button></td></tr>)}</tbody></table>}</div></>}
+        {jobEntries('payment').length > 0 && <table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>{jobEntries('payment').map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={{ ...td, ...R }}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button> <button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => startEdit(e)}>Edit</button></td></tr>)}</tbody></table>}</div>
+      {[['material', 'Materials bought for this job', 'Material', 'e.g. Timber', 'the material bought', 'Add material'], ['transport', 'Transport', 'Transport for', 'e.g. Timber from the yard to the workshop', 'what the transport was for', 'Add transport'], ['labor', 'Other labour costs', 'Paid to', 'e.g. Mtu wa mkono, 3 days', 'who was paid and for what', 'Add labour cost']].map(([type, title, lab, ph, what, add]) => <div style={box} key={type}><h3 style={{ marginTop: 0 }}>{title}</h3>
+        <form onSubmit={(e) => addJobCost(e, type, what)} style={grid}>
+          <label>{lab}<input style={field} value={jc(type).label || ''} onChange={(e) => setJc(type, { label: e.target.value })} placeholder={ph} /></label>
+          <label>Cost (KES)<input style={field} type="number" min="0" step="0.01" value={jc(type).amount || ''} onChange={(e) => setJc(type, { amount: e.target.value })} /></label>
+          <label>Date<input style={field} type="date" value={jc(type).date || today()} onChange={(e) => setJc(type, { date: e.target.value })} /></label>
+          <label>&nbsp;<button type="submit" style={{ ...btn, width: '100%' }} disabled={saving}>{add}</button></label></form>
+        {jobEntries(type).length > 0 && <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: 8 }}><Head cols={[lab, 'Cost', ' ']} /><tbody>{jobEntries(type).map((e) => <tr key={e.id}><td style={td}>{e.material} <span style={note}>({e.date})</span></td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={{ ...td, ...R }}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button> <button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => startEdit(e)}>Edit</button></td></tr>)}</tbody></table>}</div>)}</>}
 
     {tab === 'weekly' && <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Weekly statements (Monday to Sunday)</h2>
-      {b.weeks.length === 0 ? <p>No payments or costs recorded yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 900 }}><Head cols={['Week', 'Received', 'Materials', 'Other costs', 'Profit', 'Savings 30%', 'Share 70%', 'James 35%', 'Dennis 65%', ' ']} /><tbody>
-        {[...b.weeks].reverse().map((w) => <tr key={w.start}><td style={td}>{w.start} to {w.end}{w.carriedIn > 0 ? ` (loss brought forward ${money(w.carriedIn)})` : ''}</td>{[w.received, w.materials, w.otherCosts, w.profit, w.savings, w.distributable, w.james, w.dennis].map((v, i) => <td key={i} style={{ ...td, ...R }}>{money(v)}</td>)}<td style={td}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => printWeek(w)}>Print / PDF</button></td></tr>)}</tbody></table>}
+      {b.weeks.length === 0 ? <p>No payments or costs recorded yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 1020 }}><Head cols={['Week', 'Received', 'Materials', 'Transport and labour', 'Rent, utilities and other', 'Profit', 'Savings 30%', 'Share 70%', 'James 35%', 'Dennis 65%', ' ']} /><tbody>
+        {[...b.weeks].reverse().map((w) => <tr key={w.start}><td style={td}>{w.start} to {w.end}{w.carriedIn > 0 ? ` (loss brought forward ${money(w.carriedIn)})` : ''}</td>{[w.received, w.materials, r2(w.transport + w.labor), w.otherCosts, w.profit, w.savings, w.distributable, w.james, w.dennis].map((v, i) => <td key={i} style={{ ...td, ...R }}>{money(v)}</td>)}<td style={td}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => printWeek(w)}>Print / PDF</button></td></tr>)}</tbody></table>}
       <p style={{ ...note, marginBottom: 0 }}>Profit is each job's profit counted that week (see Jobs) less other business costs. A loss is carried forward and cleared by later profit before any savings or sharing. Use your browser's Print to keep a copy.</p></div>}
 
     {tab === 'earnings' && <>
@@ -215,22 +242,48 @@ export default function GitukuFurniture() {
           {jobs.map((j) => { const o = b.jobShares[j.id] || { profit: 0, James: { share: 0, paid: 0 }, Dennis: { share: 0, paid: 0 } }; return <tr key={j.id}><td style={td}>{j.customer} - {j.item}</td>{[o.profit, o.James.share, o.James.paid, o.Dennis.share, o.Dennis.paid].map((v, i) => <td key={i} style={{ ...td, ...R }}>{money(v)}</td>)}</tr>; })}</tbody></table>}</div>
       <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Capital and payout history</h2>
         {entries.filter((e) => ['capital', 'payout'].includes(e.type)).length === 0 ? <p>Nothing recorded yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}><Head cols={['Date', 'Partner', 'Type', 'Note', 'Amount', ' ']} /><tbody>
-          {entries.filter((e) => ['capital', 'payout'].includes(e.type)).sort((a, c) => c.date.localeCompare(a.date)).map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={td}>{e.partner}</td><td style={td}>{e.type === 'capital' ? 'Capital deposited' : e.for === 'capital' ? 'Capital handed back' : 'Profit paid out' + (e.for && e.for !== 'profit' ? ' (' + e.for.replace('week:', 'week of ').replace('interest:', 'interest ') + ')' : '')}</td><td style={td}>{e.note}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={td}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button></td></tr>)}</tbody></table>}</div></>}
+          {entries.filter((e) => ['capital', 'payout'].includes(e.type)).sort((a, c) => c.date.localeCompare(a.date)).map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={td}>{e.partner}</td><td style={td}>{e.type === 'capital' ? 'Capital deposited' : e.for === 'capital' ? 'Capital handed back' : 'Profit paid out' + (e.for && e.for !== 'profit' ? ' (' + e.for.replace('week:', 'week of ').replace('interest:', 'interest ') + ')' : '')}</td><td style={td}>{e.note}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={td}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button> <button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => startEdit(e)}>Edit</button></td></tr>)}</tbody></table>}</div></>}
 
-    {tab === 'other' && <>
-      <form onSubmit={addOther} style={box}><h2 style={{ marginTop: 0 }}>Add a record</h2>
+    {tab === 'rent' && <>
+      <form onSubmit={(ev) => addRecord(ev, 'rent', false, true)} style={box}><h2 style={{ marginTop: 0 }}>Rent and utilities</h2>
+        <p style={note}>Record rent and utility bills at the end of each month, for any amount. Each one is taken out of the joint account and reduces that week's profit.</p>
         <div style={grid}>
-          <label>Type<select style={field} value={other.type} onChange={(e) => setOther({ ...other, type: e.target.value })}>{Object.entries(OTHER).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-          <label>Date<input style={field} type="date" value={other.date} onChange={(e) => setOther({ ...other, date: e.target.value })} /></label>
-          <label>Amount (KES)<input style={field} type="number" min="0" step="0.01" value={other.amount} onChange={(e) => setOther({ ...other, amount: e.target.value })} /></label>
-          {['capital', 'payout'].includes(other.type) && <label>Partner<select style={field} value={other.partner} onChange={(e) => setOther({ ...other, partner: e.target.value })}><option>James</option><option>Dennis</option></select></label>}
-          <label>Note (optional)<input style={field} value={other.note} onChange={(e) => setOther({ ...other, note: e.target.value })} /></label></div>
-        <p style={note}>Materials and customer payments are recorded inside each job, not here.</p>
-        <button type="submit" style={btn} disabled={saving}>{saving ? 'Saving...' : 'Save record'}</button></form>
+          <label>What is it for<select style={field} value={rf.label || 'Rent'} onChange={(e) => setRf({ ...rf, label: e.target.value })}><option>Rent</option><option>Electricity</option><option>Water</option><option>Internet</option><option>Other utility</option></select></label>
+          <label>Date<input style={field} type="date" value={rf.date} onChange={(e) => setRf({ ...rf, date: e.target.value })} /></label>
+          <label>Amount (KES, cents allowed)<input style={field} type="number" min="0" step="0.01" value={rf.amount} onChange={(e) => setRf({ ...rf, amount: e.target.value })} /></label>
+          <label>Note (optional)<input style={field} value={rf.note} onChange={(e) => setRf({ ...rf, note: e.target.value })} /></label></div>
+        <button type="submit" style={{ ...btn, marginTop: 10 }} disabled={saving}>{saving ? 'Saving...' : 'Save record'}</button></form>
       <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Records</h2>
-        {entries.filter((e) => OTHER[e.type]).length === 0 ? <p>No records yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}><Head cols={['Date', 'Type', 'Details', 'Amount', ' ']} /><tbody>
-          {entries.filter((e) => OTHER[e.type]).sort((a, c) => c.date.localeCompare(a.date)).map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={td}>{OTHER[e.type]}</td><td style={td}>{[e.partner, e.note].filter(Boolean).join(' - ')}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={td}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button></td></tr>)}</tbody></table>}</div>
-      {b.interest.length > 0 && <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Monthly interest, shared 50/50</h2><table style={{ width: '100%', borderCollapse: 'collapse' }}><Head cols={['Month', 'Interest', 'James 50%', 'Dennis 50%']} /><tbody>{b.interest.map((i) => <tr key={i.month}><td style={td}>{i.month}</td><td style={{ ...td, ...R }}>{money(i.total)}</td><td style={{ ...td, ...R }}>{money(i.james)}</td><td style={{ ...td, ...R }}>{money(i.dennis)}</td></tr>)}</tbody></table></div>}</>}
+        {entries.filter((e) => e.type === 'rent').length === 0 ? <p>No records yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}><Head cols={['Date', 'Details', 'Amount', ' ']} /><tbody>
+          {entries.filter((e) => e.type === 'rent').sort((a, c) => c.date.localeCompare(a.date)).map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={td}>{[e.material, e.note].filter(Boolean).join(' - ')}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={{ ...td, ...R }}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button> <button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => startEdit(e)}>Edit</button></td></tr>)}</tbody></table>}
+        <p style={{ ...note, marginBottom: 0 }}>Total recorded: {money(entries.filter((e) => e.type === 'rent').reduce((a, e) => a + e.amount, 0))}</p></div></>}
+
+    {tab === 'misc' && <>
+      <form onSubmit={(ev) => addRecord(ev, 'misc', true, false)} style={box}><h2 style={{ marginTop: 0 }}>Miscellaneous costs</h2>
+        <p style={note}>Any other business cost that is not tied to one job, for example fuel. Say what it was for and add a note if needed.</p>
+        <div style={grid}>
+          <label>What was it for<input style={field} value={rf.label} onChange={(e) => setRf({ ...rf, label: e.target.value })} placeholder="e.g. Fuel" /></label>
+          <label>Date<input style={field} type="date" value={rf.date} onChange={(e) => setRf({ ...rf, date: e.target.value })} /></label>
+          <label>Amount (KES, cents allowed)<input style={field} type="number" min="0" step="0.01" value={rf.amount} onChange={(e) => setRf({ ...rf, amount: e.target.value })} /></label>
+          <label>Note (optional)<input style={field} value={rf.note} onChange={(e) => setRf({ ...rf, note: e.target.value })} /></label></div>
+        <button type="submit" style={{ ...btn, marginTop: 10 }} disabled={saving}>{saving ? 'Saving...' : 'Save record'}</button></form>
+      <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Records</h2>
+        {entries.filter((e) => e.type === 'misc' || e.type === 'expense').length === 0 ? <p>No records yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}><Head cols={['Date', 'Details', 'Amount', ' ']} /><tbody>
+          {entries.filter((e) => e.type === 'misc' || e.type === 'expense').sort((a, c) => c.date.localeCompare(a.date)).map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={td}>{[e.material, e.note].filter(Boolean).join(' - ')}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={{ ...td, ...R }}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button> <button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => startEdit(e)}>Edit</button></td></tr>)}</tbody></table>}
+        <p style={{ ...note, marginBottom: 0 }}>Total recorded: {money(entries.filter((e) => e.type === 'misc' || e.type === 'expense').reduce((a, e) => a + e.amount, 0))}</p></div></>}
+
+    {tab === 'interest' && <>
+      <form onSubmit={(ev) => addRecord(ev, 'interest', false, false)} style={box}><h2 style={{ marginTop: 0 }}>Etica interest</h2>
+        <p style={note}>Record the interest Etica pays each month, to the cent. It is added to the joint account and shared 50/50 between the partners.</p>
+        <div style={grid}>
+          <label>Date<input style={field} type="date" value={rf.date} onChange={(e) => setRf({ ...rf, date: e.target.value })} /></label>
+          <label>Amount (KES, cents allowed)<input style={field} type="number" min="0" step="0.01" value={rf.amount} onChange={(e) => setRf({ ...rf, amount: e.target.value })} /></label>
+          <label>Note (optional)<input style={field} value={rf.note} onChange={(e) => setRf({ ...rf, note: e.target.value })} /></label></div>
+        <button type="submit" style={{ ...btn, marginTop: 10 }} disabled={saving}>{saving ? 'Saving...' : 'Save record'}</button></form>
+      <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Records</h2>
+        {entries.filter((e) => e.type === 'interest').length === 0 ? <p>No records yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}><Head cols={['Date', 'Details', 'Amount', ' ']} /><tbody>
+          {entries.filter((e) => e.type === 'interest').sort((a, c) => c.date.localeCompare(a.date)).map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={td}>{[e.material, e.note].filter(Boolean).join(' - ')}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={{ ...td, ...R }}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button> <button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => startEdit(e)}>Edit</button></td></tr>)}</tbody></table>}
+        <p style={{ ...note, marginBottom: 0 }}>Total recorded: {money(entries.filter((e) => e.type === 'interest').reduce((a, e) => a + e.amount, 0))}</p></div></>}
 
     {tab === 'summary' && <>
       <div style={box}><h2 style={{ marginTop: 0 }}>Position to date</h2><table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>
