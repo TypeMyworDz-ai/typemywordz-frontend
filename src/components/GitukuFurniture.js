@@ -30,7 +30,7 @@ export default function GitukuFurniture() {
   const [mat, setMat] = useState({ material: '', amount: '', date: today() });
   const [other, setOther] = useState({ type: 'expense', date: today(), amount: '', partner: 'James', note: '' });
   const [docs, setDocs] = useState(null);
-  const [pm, setPm] = useState({ partner: 'James', type: 'capital', date: today(), amount: '', note: '' });
+  const [pm, setPm] = useState({ partner: 'James', type: 'capital', date: today(), amount: '', note: '', target: '' });
 
   const ref = useMemo(() => doc(db, 'gituku_business', 'ledger'), []);
   const load = useCallback(async () => {
@@ -77,7 +77,9 @@ export default function GitukuFurniture() {
   const addPartner = async (event) => {
     event.preventDefault(); const amount = r2(pm.amount);
     if (!(amount > 0)) return setError('Enter an amount above zero.');
-    if (await addEntry({ type: pm.type, date: pm.date, amount, partner: pm.partner, note: pm.note.trim() })) setPm({ ...pm, amount: '', note: '' });
+    const kind = pm.type === 'capret' ? 'payout' : pm.type;
+    const forKey = pm.type === 'capret' ? 'capital' : pm.type === 'payout' ? (pm.target || 'profit') : undefined;
+    if (await addEntry({ type: kind, date: pm.date, amount, partner: pm.partner, note: pm.note.trim(), ...(forKey ? { for: forKey } : {}) })) setPm({ ...pm, amount: '', note: '' });
   };
   const removeEntry = async (id) => { if (window.confirm('Delete this entry? It changes the statements.')) await save({ ...data, entries: data.entries.filter((e) => e.id !== id) }); };
   const removeJob = async (id) => { if (window.confirm('Delete this job and all its payments and materials?')) { setOpenJob(''); await save({ jobs: data.jobs.filter((j) => j.id !== id), entries: data.entries.filter((e) => e.jobId !== id) }); } };
@@ -186,22 +188,34 @@ export default function GitukuFurniture() {
         <p style={note}>Use this whenever a partner puts capital into the Etica account or money is paid out to a partner. Any date, as often as needed.</p>
         <div style={grid}>
           <label>Partner<select style={field} value={pm.partner} onChange={(e) => setPm({ ...pm, partner: e.target.value })}><option>James</option><option>Dennis</option></select></label>
-          <label>What happened<select style={field} value={pm.type} onChange={(e) => setPm({ ...pm, type: e.target.value })}><option value="capital">Capital deposited</option><option value="payout">Paid out on Etica</option></select></label>
+          <label>What happened<select style={field} value={pm.type} onChange={(e) => setPm({ ...pm, type: e.target.value })}><option value="capital">Capital deposited into the account</option><option value="payout">Profit or interest paid out to the partner</option><option value="capret">Capital handed back to the partner</option></select></label>
+          {pm.type === 'payout' && <label>Which profit is this for?<select style={field} value={pm.target} onChange={(e) => setPm({ ...pm, target: e.target.value })}><option value="">Not linked to a week</option>{b.rows.map((r) => <option key={r.key} value={r.key}>{r.label} (kept: {money(r[pm.partner].kept)})</option>)}</select></label>}
           <label>Date<input style={field} type="date" value={pm.date} onChange={(e) => setPm({ ...pm, date: e.target.value })} /></label>
           <label>Amount (KES)<input style={field} type="number" min="0" step="0.01" value={pm.amount} onChange={(e) => setPm({ ...pm, amount: e.target.value })} /></label>
           <label>Note (optional)<input style={field} value={pm.note} onChange={(e) => setPm({ ...pm, note: e.target.value })} /></label></div>
         <button type="submit" style={{ ...btn, marginTop: 10 }} disabled={saving}>{saving ? 'Saving...' : 'Save'}</button></form>
       <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Where each partner stands</h2>
         <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 460 }}><Head cols={['', 'James Gituku', 'Dennis Gituku']} /><tbody>
-          <tr><td style={td}>Capital deposited</td><td style={{ ...td, ...R }}>{money(b.capital.James)}</td><td style={{ ...td, ...R }}>{money(b.capital.Dennis)}</td></tr>
+          <tr><td style={td}>Capital deposited</td><td style={{ ...td, ...R }}>{money(b.deposited.James)}</td><td style={{ ...td, ...R }}>{money(b.deposited.Dennis)}</td></tr>
+          <tr><td style={td}>Capital handed back</td><td style={{ ...td, ...R }}>{money(b.capitalOut.James)}</td><td style={{ ...td, ...R }}>{money(b.capitalOut.Dennis)}</td></tr>
+          <tr><td style={td}>Capital still in the account</td><td style={{ ...td, ...R }}>{money(b.capital.James)}</td><td style={{ ...td, ...R }}>{money(b.capital.Dennis)}</td></tr>
           <tr><td style={td}>Profit and interest earned</td><td style={{ ...td, ...R }}>{money(b.earned.James)}</td><td style={{ ...td, ...R }}>{money(b.earned.Dennis)}</td></tr>
           <tr><td style={td}>Paid out so far</td><td style={{ ...td, ...R }}>{money(b.paid.James)}</td><td style={{ ...td, ...R }}>{money(b.paid.Dennis)}</td></tr>
-          <tr><td style={{ ...td, fontWeight: 700 }}>Earned but not yet paid out</td><td style={{ ...td, ...R, fontWeight: 700 }}>{money(b.owed.James)}</td><td style={{ ...td, ...R, fontWeight: 700 }}>{money(b.owed.Dennis)}</td></tr></tbody></table>
+          <tr><td style={{ ...td, fontWeight: 700 }}>Profit kept in the joint account (earned, not paid out)</td><td style={{ ...td, ...R, fontWeight: 700 }}>{money(b.owed.James)}</td><td style={{ ...td, ...R, fontWeight: 700 }}>{money(b.owed.Dennis)}</td></tr></tbody></table>
         <p style={{ marginBottom: 0 }}><strong>Expected balance in the Etica account: {money(b.expectedAccount)}</strong></p>
         <p style={note}>Capital + customer payments + interest - materials - expenses - payouts. Compare this with the real Etica balance; any difference means something was not recorded.</p></div>
+      <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Profit paid out and kept, week by week</h2>
+        <p style={note}>Each partner's share, how much has been paid to them, and how much they chose to leave in the joint account.</p>
+        {b.rows.length === 0 ? <p>No profit yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}><Head cols={['Period', 'James share', 'James paid', 'James kept', 'Dennis share', 'Dennis paid', 'Dennis kept']} /><tbody>
+          {b.rows.map((r) => <tr key={r.key}><td style={td}>{r.label}</td>{['James', 'Dennis'].flatMap((p) => [r[p].share, r[p].paid, r[p].kept]).map((v, i) => <td key={i} style={{ ...td, ...R }}>{money(v)}</td>)}</tr>)}
+          <tr><td style={{ ...td, fontWeight: 700 }}>Not linked to a week</td><td style={td} /><td style={{ ...td, ...R }}>{money(b.unlinked.James)}</td><td style={td} /><td style={td} /><td style={{ ...td, ...R }}>{money(b.unlinked.Dennis)}</td><td style={td} /></tr></tbody></table>}</div>
+      <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Profit by job and partner</h2>
+        <p style={note}>Each job's profit so far, before shared costs and the 30 percent savings are taken. Partner figures are their 70 percent share, and the paid column follows what was paid for the weeks the job earned in.</p>
+        {jobs.length === 0 ? <p>No jobs yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}><Head cols={['Job', 'Profit', 'James share', 'James paid', 'Dennis share', 'Dennis paid']} /><tbody>
+          {jobs.map((j) => { const o = b.jobShares[j.id] || { profit: 0, James: { share: 0, paid: 0 }, Dennis: { share: 0, paid: 0 } }; return <tr key={j.id}><td style={td}>{j.customer} - {j.item}</td>{[o.profit, o.James.share, o.James.paid, o.Dennis.share, o.Dennis.paid].map((v, i) => <td key={i} style={{ ...td, ...R }}>{money(v)}</td>)}</tr>; })}</tbody></table>}</div>
       <div style={{ ...box, overflowX: 'auto' }}><h2 style={{ marginTop: 0 }}>Capital and payout history</h2>
         {entries.filter((e) => ['capital', 'payout'].includes(e.type)).length === 0 ? <p>Nothing recorded yet.</p> : <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 560 }}><Head cols={['Date', 'Partner', 'Type', 'Note', 'Amount', ' ']} /><tbody>
-          {entries.filter((e) => ['capital', 'payout'].includes(e.type)).sort((a, c) => c.date.localeCompare(a.date)).map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={td}>{e.partner}</td><td style={td}>{e.type === 'capital' ? 'Capital deposited' : 'Paid out'}</td><td style={td}>{e.note}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={td}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button></td></tr>)}</tbody></table>}</div></>}
+          {entries.filter((e) => ['capital', 'payout'].includes(e.type)).sort((a, c) => c.date.localeCompare(a.date)).map((e) => <tr key={e.id}><td style={td}>{e.date}</td><td style={td}>{e.partner}</td><td style={td}>{e.type === 'capital' ? 'Capital deposited' : e.for === 'capital' ? 'Capital handed back' : 'Profit paid out' + (e.for && e.for !== 'profit' ? ' (' + e.for.replace('week:', 'week of ').replace('interest:', 'interest ') + ')' : '')}</td><td style={td}>{e.note}</td><td style={{ ...td, ...R }}>{money(e.amount)}</td><td style={td}><button type="button" style={{ ...btn, padding: '2px 8px' }} onClick={() => removeEntry(e.id)}>Delete</button></td></tr>)}</tbody></table>}</div></>}
 
     {tab === 'other' && <>
       <form onSubmit={addOther} style={box}><h2 style={{ marginTop: 0 }}>Add a record</h2>
